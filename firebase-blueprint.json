@@ -1,0 +1,56 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile information",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "matric_number": { "type": "string" },
+        "role": { "type": "string", "enum": ["student", "admin"] }
+      },
+      "required": ["name", "email", "role"]
+    },
+    "Complaint": {
+      "title": "Complaint",
+      "description": "Hostel complaint report",
+      "type": "object",
+      "properties": {
+        "student_id": { "type": "string" },
+        "student_name": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "room_number": { "type": "string" },
+        "image_data": { "type": "string" },
+        "status": { "type": "string", "enum": ["Pending", "In Progress", "Resolved"] },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["student_id", "title", "description", "status", "created_at"]
+    },
+    "Setting": {
+      "title": "Setting",
+      "description": "System settings",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string" },
+        "value": { "type": "string" }
+      },
+      "required": ["key", "value"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/complaints/{complaintId}": {
+      "schema": "Complaint",
+      "description": "Complaints submitted by students"
+    },
+    "/settings/{settingId}": {
+      "schema": "Setting",
+      "description": "System-wide settings"
+    }
+  }
+}

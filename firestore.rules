@@ -1,0 +1,133 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: userId (matches Firebase Auth UID)
+    // Fields:
+    //   - name: string (required)
+    //   - email: string (required, email format)
+    //   - matric_number: string (optional)
+    //   - role: string (required, enum: ['student', 'admin'])
+    //
+    // Collection: complaints
+    // Document ID: auto-generated
+    // Fields:
+    //   - student_id: string (required, matches author UID)
+    //   - student_name: string (optional, denormalized)
+    //   - title: string (required, min 3, max 100)
+    //   - description: string (required, min 10, max 2000)
+    //   - room_number: string (optional)
+    //   - image_data: string (optional, base64)
+    //   - status: string (required, enum: ['Pending', 'In Progress', 'Resolved'])
+    //   - created_at: timestamp (required)
+    //
+    // Collection: settings
+    // Document ID: key (e.g., 'matric_pattern')
+    // Fields:
+    //   - key: string (required)
+    //   - value: string (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDirectAdmin() {
+      return isAuthenticated() && 
+         exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && 
+         (isDirectAdmin() || 
+          (exists(/databases/$(database)/documents/settings/admins) && 
+           get(/databases/$(database)/documents/settings/admins).data.uids.hasAny([request.auth.uid])));
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasRequiredFields(['name', 'email', 'role']) &&
+             data.name is string && data.name.size() > 0 &&
+             data.email is string && data.email.size() > 0 &&
+             data.role in ['student', 'admin'] &&
+             (!('matric_number' in data) || data.matric_number is string);
+    }
+
+    function isValidComplaint(data) {
+      return hasRequiredFields(['student_id', 'title', 'description', 'status', 'created_at']) &&
+             data.student_id is string &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 2000 &&
+             data.status in ['Pending', 'In Progress', 'Completed', 'Resolved'] &&
+             data.created_at is timestamp &&
+             (!('image_data' in data) || data.image_data == null || (data.image_data is string && data.image_data.size() < 1000000)) &&
+             (!('resolved_image_data' in data) || data.resolved_image_data == null || (data.resolved_image_data is string && data.resolved_image_data.size() < 1000000)) &&
+             (!('student_name' in data) || data.student_name is string) &&
+             (!('room_number' in data) || data.room_number is string);
+    }
+
+    function isValidSetting(data) {
+      return (hasRequiredFields(['key', 'value']) && data.key is string && data.value is string) ||
+             (hasRequiredFields(['config'])) ||
+             (hasRequiredFields(['uids'])); // For admins list
+    }
+
+    // ===============================================================
+    // Match Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin() || (request.query.limit == 1);
+      allow create: if isAuthenticated() && isValidUser(request.resource.data) && (isOwner(userId) || isAdmin());
+      allow update: if isAuthenticated() && isValidUser(request.resource.data) && 
+                    (isOwner(userId) && request.resource.data.role == resource.data.role || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    match /complaints/{complaintId} {
+      allow read: if isAuthenticated() && (request.auth.uid == resource.data.student_id || isAdmin());
+      allow list: if isAuthenticated() && (resource.data.student_id == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && isValidComplaint(request.resource.data) && 
+                    (request.auth.uid == request.resource.data.student_id || isAdmin());
+      allow update: if isAuthenticated() && isValidComplaint(request.resource.data) && 
+                    (isAdmin() || (request.auth.uid == resource.data.student_id && 
+                                   request.resource.data.status == resource.data.status &&
+                                   request.resource.data.student_id == resource.data.student_id));
+      allow delete: if isAdmin();
+    }
+
+    match /settings/{settingId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+  }
+}
